@@ -2,10 +2,10 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +27,9 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PrecisionManufacturing
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -54,6 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,6 +67,8 @@ import com.example.R
 import com.example.data.NcProgramEntity
 import com.example.nc.ControllerDialect
 import com.example.nc.MachineType
+import com.example.ui.CncColorTheme
+import com.example.ui.UiAppearanceSettings
 import com.example.ui.theme.CadBorder
 import com.example.ui.theme.CadCyan
 import com.example.ui.theme.CadEmerald
@@ -69,6 +76,7 @@ import com.example.ui.theme.CadError
 import com.example.ui.theme.CadPanel
 import com.example.ui.theme.CadSurface
 import com.example.ui.theme.CadVoid
+import com.example.ui.theme.RapidAmber
 
 @Composable
 fun FindReplaceDialog(
@@ -91,7 +99,7 @@ fun FindReplaceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CadPanel,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(R.string.action_find_replace), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -131,7 +139,7 @@ fun FindReplaceDialog(
                 Text(
                     text = if (findText.isEmpty()) "Aramak için metin girin" else "$matchCount eşleşme bulundu",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (matchCount > 0) CadCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (matchCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
@@ -155,28 +163,89 @@ fun FindReplaceDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NcQuickToolsSheet(
-    onRenumber: (Int, Int) -> Unit,
-    onStripNumbers: () -> Unit,
-    onFormatSpaces: () -> Unit,
-    onStripComments: () -> Unit,
-    onScaleFeed: (Float) -> Unit,
-    onScaleSpindle: (Float) -> Unit,
-    onShiftAxis: (Char, Float) -> Unit,
-    onMirrorAxis: (Char) -> Unit,
+fun ShiftAxisDialog(
+    onApplyShift: (Char, Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    var axis by remember { mutableStateOf('X') }
+    var amountText by remember { mutableStateOf("10.0") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Koordinat Kaydır (Ofset)", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf('X', 'Y', 'Z').forEach { ax ->
+                        FilterChip(
+                            selected = axis == ax,
+                            onClick = { axis = ax },
+                            label = { Text("$ax Ekseni") },
+                            modifier = Modifier.testTag("shift_axis_$ax"),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Kaydırma Miktarı (mm)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shift_amount_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val delta = amountText.toFloatOrNull() ?: 0f
+                    if (delta != 0f) {
+                        onApplyShift(axis, delta)
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.testTag("apply_shift_button"),
+            ) {
+                Text(stringResource(R.string.apply))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppearanceSettingsSheet(
+    settings: UiAppearanceSettings,
+    onSelectTheme: (CncColorTheme) -> Unit,
+    onSelectFontSize: (Int) -> Unit,
+    onToggleLineNumbers: (Boolean) -> Unit,
+    onToggleAutoScroll: (Boolean) -> Unit,
+    onToggleHighlightLine: (Boolean) -> Unit,
+    onSelectStrokeScale: (Float) -> Unit,
+    onToggleGridStock: (Boolean) -> Unit,
+    onToggleAxes: (Boolean) -> Unit,
+    onToggleColorByTool: (Boolean) -> Unit,
+    onResetDefaults: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var shiftAxis by remember { mutableStateOf('X') }
-    var shiftAmountText by remember { mutableStateOf("10.0") }
+    val accent = MaterialTheme.colorScheme.primary
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CadPanel,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -184,152 +253,193 @@ fun NcQuickToolsSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Hızlı CNC Düzenleme Komutları",
-                style = MaterialTheme.typography.headlineSmall,
-            )
-
-            Text("Satır Numarası ve Kod Temizliği", style = MaterialTheme.typography.labelLarge, color = CadCyan)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ToolActionChip("N10, N20... Numarala", "tool_renumber") {
-                    onRenumber(10, 10)
-                    onDismiss()
-                }
-                ToolActionChip("N Numaralarını Sil", "tool_strip_n") {
-                    onStripNumbers()
-                    onDismiss()
-                }
-                ToolActionChip("Boşlukları Düzenle", "tool_format") {
-                    onFormatSpaces()
-                    onDismiss()
-                }
-                ToolActionChip("Yorumları Temizle", "tool_strip_comments") {
-                    onStripComments()
-                    onDismiss()
-                }
-            }
-
-            HorizontalDivider(color = CadBorder)
-
-            Text("İlerleme (F) ve Devir (S) Ölçekleme", style = MaterialTheme.typography.labelLarge, color = CadCyan)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ToolActionChip("F -%20", "tool_f_down") {
-                    onScaleFeed(0.8f)
-                    onDismiss()
-                }
-                ToolActionChip("F +%20", "tool_f_up") {
-                    onScaleFeed(1.2f)
-                    onDismiss()
-                }
-                ToolActionChip("S -%15", "tool_s_down") {
-                    onScaleSpindle(0.85f)
-                    onDismiss()
-                }
-                ToolActionChip("S +%15", "tool_s_up") {
-                    onScaleSpindle(1.15f)
-                    onDismiss()
-                }
-            }
-
-            HorizontalDivider(color = CadBorder)
-
-            Text("Koordinat Kaydırma (Ofset) ve Aynalama", style = MaterialTheme.typography.labelLarge, color = CadCyan)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf('X', 'Y', 'Z').forEach { ax ->
-                    FilterChip(
-                        selected = shiftAxis == ax,
-                        onClick = { shiftAxis = ax },
-                        label = { Text("$ax Ekseni") },
-                        modifier = Modifier.testTag("shift_axis_$ax"),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Arayüz ve Görünüm Ayarları", style = MaterialTheme.typography.headlineSmall)
+                }
+                TextButton(
+                    onClick = onResetDefaults,
+                    modifier = Modifier.testTag("reset_ui_settings"),
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Sıfırla")
                 }
             }
+
+            Text("Renk Teması ve Editör Paleti", style = MaterialTheme.typography.labelLarge, color = accent)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CncColorTheme.entries.forEach { t ->
+                    val selected = t == settings.colorTheme
+                    val swatch = when (t) {
+                        CncColorTheme.INDUSTRIAL_CYAN -> listOf(CadVoid, CadCyan)
+                        CncColorTheme.CIMCO_CLASSIC -> listOf(Color(0xFFF8FAFC), Color(0xFF0369A1))
+                        CncColorTheme.AMBER_NIGHT -> listOf(Color(0xFF090B0E), RapidAmber)
+                        CncColorTheme.EMERALD_PRO -> listOf(Color(0xFF061210), CadEmerald)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (selected) accent else MaterialTheme.colorScheme.outline),
+                        onClick = { onSelectTheme(t) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("theme_${t.name}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch[0]),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch[1]),
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(t.displayName, style = MaterialTheme.typography.titleMedium)
+                            }
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, contentDescription = "Seçili", tint = accent)
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text("NC Editör Ayarları", style = MaterialTheme.typography.labelLarge, color = accent)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = shiftAmountText,
-                    onValueChange = { shiftAmountText = it },
-                    label = { Text("Kaydırma (mm)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shift_amount_input"),
-                )
-                Button(
-                    onClick = {
-                        val delta = shiftAmountText.toFloatOrNull() ?: 0f
-                        if (delta != 0f) {
-                            onShiftAxis(shiftAxis, delta)
-                            onDismiss()
-                        }
-                    },
-                    modifier = Modifier.testTag("apply_shift_button"),
-                ) {
-                    Text(stringResource(R.string.apply))
+                Text("Yazı Boyutu:", style = MaterialTheme.typography.bodyMedium)
+                listOf(11, 13, 15, 17).forEach { sp ->
+                    FilterChip(
+                        selected = settings.editorFontSizeSp == sp,
+                        onClick = { onSelectFontSize(sp) },
+                        label = { Text("${sp}sp") },
+                        modifier = Modifier.testTag("font_size_$sp"),
+                    )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        onMirrorAxis('X')
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("mirror_x_button"),
-                ) {
-                    Text("X Ekseninde Aynala")
-                }
-                OutlinedButton(
-                    onClick = {
-                        onMirrorAxis('Y')
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("mirror_y_button"),
-                ) {
-                    Text("Y Ekseninde Aynala")
+            SettingsSwitchRow(
+                title = "Aktif Satırı Üste Otomatik Kaydır",
+                subtitle = "Simülasyon ilerledikçe aktif satır üst sıraya taşınır",
+                checked = settings.autoScrollActiveLine,
+                onCheckedChange = onToggleAutoScroll,
+                tag = "switch_auto_scroll",
+            )
+            SettingsSwitchRow(
+                title = "Aktif Satırı Vurgula (Highlight)",
+                subtitle = "Çalışan satırı şerit halinde belirginleştirir",
+                checked = settings.highlightActiveLine,
+                onCheckedChange = onToggleHighlightLine,
+                tag = "switch_highlight_line",
+            )
+            SettingsSwitchRow(
+                title = "Satır Numaralarını Göster",
+                subtitle = "Sol kenarda satır sırası ve uyarı işaretlerini gösterir",
+                checked = settings.showLineNumbers,
+                onCheckedChange = onToggleLineNumbers,
+                tag = "switch_line_numbers",
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text("3D Simülasyon Görünümü", style = MaterialTheme.typography.labelLarge, color = accent)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Çizgi Kalınlığı:", style = MaterialTheme.typography.bodyMedium)
+                listOf(0.75f to "İnce", 1.0f to "Orta", 1.4f to "Kalın").forEach { (scale, label) ->
+                    FilterChip(
+                        selected = settings.toolpathStrokeScale == scale,
+                        onClick = { onSelectStrokeScale(scale) },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("stroke_$label"),
+                    )
                 }
             }
+
+            SettingsSwitchRow(
+                title = "Takım No'ya Göre Renklendirme",
+                subtitle = "T1, T2, T3... takımları için ayrı kesme renkleri",
+                checked = settings.colorByToolNumber,
+                onCheckedChange = onToggleColorByTool,
+                tag = "switch_color_by_tool",
+            )
+            SettingsSwitchRow(
+                title = "Izgara ve Kütük Sınır Kutusu",
+                subtitle = "3D çalışma alanı ızgarası ve stok sınır çerçevesi",
+                checked = settings.showGridAndStock,
+                onCheckedChange = onToggleGridStock,
+                tag = "switch_grid_stock",
+            )
+            SettingsSwitchRow(
+                title = "X / Y / Z Eksen Okları",
+                subtitle = "Parça sıfır noktasında eksen göstergeleri",
+                checked = settings.showAxes,
+                onCheckedChange = onToggleAxes,
+                tag = "switch_axes",
+            )
         }
     }
 }
 
 @Composable
-private fun ToolActionChip(
-    label: String,
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
     tag: String,
-    onClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = CadSurface,
-        border = BorderStroke(1.dp, CadBorder),
-        onClick = onClick,
-        modifier = Modifier.testTag(tag),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(tag),
+            )
+        }
     }
 }
 
@@ -346,26 +456,28 @@ fun MachineSettingsSheet(
 ) {
     BackHandler(onBack = onDismiss)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val accent = MaterialTheme.colorScheme.primary
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CadPanel,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.PrecisionManufacturing, contentDescription = null, tint = CadCyan)
+                Icon(Icons.Rounded.PrecisionManufacturing, contentDescription = null, tint = accent)
                 Spacer(Modifier.width(8.dp))
                 Text("Tezgah ve Kontrol Ünitesi Seçimi", style = MaterialTheme.typography.headlineSmall)
             }
 
-            Text("Tezgah Tipi", style = MaterialTheme.typography.labelLarge, color = CadCyan)
+            Text("Tezgah Tipi", style = MaterialTheme.typography.labelLarge, color = accent)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 MachineType.entries.forEach { m ->
                     val selected = m == machineType
@@ -377,8 +489,8 @@ fun MachineSettingsSheet(
                             { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         } else null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CadCyan.copy(alpha = 0.22f),
-                            selectedLabelColor = CadCyan,
+                            selectedContainerColor = accent.copy(alpha = 0.22f),
+                            selectedLabelColor = accent,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -390,8 +502,8 @@ fun MachineSettingsSheet(
             if (machineType == MachineType.LATHE_2AXIS) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = CadSurface,
-                    border = BorderStroke(1.dp, CadBorder),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     Row(
                         modifier = Modifier
@@ -417,37 +529,32 @@ fun MachineSettingsSheet(
                 }
             }
 
-            HorizontalDivider(color = CadBorder)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-            Text("Kontrol Ünitesi (CNC Dialect)", style = MaterialTheme.typography.labelLarge, color = CadCyan)
+            Text("Kontrol Ünitesi / Tezgah Markası", style = MaterialTheme.typography.labelLarge, color = accent)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ControllerDialect.entries.forEach { d ->
                     val selected = d == dialect
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selected) CadCyan.copy(alpha = 0.16f) else CadSurface,
-                        border = BorderStroke(1.dp, if (selected) CadCyan else CadBorder),
+                        color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (selected) accent else MaterialTheme.colorScheme.outline),
                         onClick = { onSelectDialect(d) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("dialect_${d.name}"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(d.displayName, style = MaterialTheme.typography.titleMedium)
-                                val desc = when (d) {
-                                    ControllerDialect.FANUC_ISO -> "Standart G00-G03, G81/G83 çevrimleri, (yorum)"
-                                    ControllerDialect.SIEMENS_SINUMERIK -> "CYCLE81/CYCLE83 desteği, ; noktalı virgül yorum"
-                                    ControllerDialect.HAAS_CNC -> "Haas G-kod kuralları, G83 gagalama ve alt programlar"
-                                }
-                                Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(d.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = "Seçili", tint = CadCyan)
+                                Icon(Icons.Rounded.Check, contentDescription = "Seçili", tint = accent)
                             }
                         }
                     }
@@ -473,11 +580,12 @@ fun ProgramsSheet(
     BackHandler(onBack = onDismiss)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var saveName by remember(currentName) { mutableStateOf(currentName) }
+    val accent = MaterialTheme.colorScheme.primary
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CadPanel,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -487,12 +595,11 @@ fun ProgramsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = CadCyan)
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = accent)
                 Spacer(Modifier.width(8.dp))
                 Text("NC Programları ve Dosya İşlemleri", style = MaterialTheme.typography.headlineSmall)
             }
 
-            // Save Current Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -518,7 +625,6 @@ fun ProgramsSheet(
                 }
             }
 
-            // Import / Export / New row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -564,9 +670,9 @@ fun ProgramsSheet(
                 }
             }
 
-            HorizontalDivider(color = CadBorder)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-            Text("Kayıtlı ve Örnek Programlar (${programs.size})", style = MaterialTheme.typography.labelLarge, color = CadCyan)
+            Text("Kayıtlı ve Örnek Programlar (${programs.size})", style = MaterialTheme.typography.labelLarge, color = accent)
 
             LazyColumn(
                 modifier = Modifier
@@ -579,8 +685,8 @@ fun ProgramsSheet(
                     val dialectLabel = ControllerDialect.entries.firstOrNull { it.name == item.dialect }?.displayName ?: item.dialect
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = CadSurface,
-                        border = BorderStroke(1.dp, CadBorder),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         onClick = {
                             onSelectProgram(item)
                             onDismiss()
@@ -595,7 +701,7 @@ fun ProgramsSheet(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.Code, contentDescription = null, tint = CadCyan)
+                            Icon(Icons.Rounded.Code, contentDescription = null, tint = accent)
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.name, style = MaterialTheme.typography.titleMedium)

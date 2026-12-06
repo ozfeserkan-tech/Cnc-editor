@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "CNC SimPro"
+rootProject.name = "Ozfe CNC"
 
 include(":app")

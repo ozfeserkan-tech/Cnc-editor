@@ -60,13 +60,10 @@ import com.example.nc.ParsedProgram
 import com.example.nc.SegmentKind
 import com.example.nc.ToolpathSegment
 import com.example.nc.Vec3
+import com.example.ui.UiAppearanceSettings
 import com.example.ui.theme.ArcCcwLime
 import com.example.ui.theme.ArcCwTeal
-import com.example.ui.theme.CadBorder
 import com.example.ui.theme.CadCyan
-import com.example.ui.theme.CadPanel
-import com.example.ui.theme.CadSurface
-import com.example.ui.theme.CadVoid
 import com.example.ui.theme.DrillRose
 import com.example.ui.theme.JetBrainsMonoFont
 import com.example.ui.theme.RapidAmber
@@ -77,13 +74,6 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-
-enum class CameraPreset {
-    ISO,
-    TOP_XY,
-    FRONT_XZ,
-    SIDE_YZ,
-}
 
 private data class ProjectedPoint(
     val sx: Float,
@@ -109,6 +99,7 @@ fun ToolpathViewport(
     isPlaying: Boolean,
     showRapid: Boolean,
     showGhost: Boolean,
+    uiSettings: UiAppearanceSettings,
     onToggleRapid: () -> Unit,
     onToggleGhost: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,7 +112,6 @@ fun ToolpathViewport(
 
     val textMeasurer = rememberTextMeasurer()
 
-    // Reset camera cleanly when switching machine or loading a new program
     LaunchedEffect(machineType, parsedProgram.boundsMin, parsedProgram.boundsMax) {
         yawDeg = if (machineType == MachineType.LATHE_2AXIS) 16f else 38f
         pitchDeg = if (machineType == MachineType.LATHE_2AXIS) 18f else 32f
@@ -129,7 +119,6 @@ fun ToolpathViewport(
         panOffset = Offset.Zero
     }
 
-    // Smooth spindle rotation animation while playing
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             delay(25L)
@@ -150,11 +139,14 @@ fun ToolpathViewport(
     } else Vec3(0f, 0f, 0f)
 
     val rapidDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val strokeScale = uiSettings.toolpathStrokeScale
+    val accentColor = MaterialTheme.colorScheme.primary
+    val viewportBg = MaterialTheme.colorScheme.background
 
     Box(
         modifier = modifier
             .clipToBounds()
-            .background(CadVoid)
+            .background(viewportBg)
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     if (zoom != 1f) {
@@ -200,15 +192,12 @@ fun ToolpathViewport(
                 val dy = pt.y - centerY
                 val dz = pt.z - centerZ
 
-                // Rotate around Y (yaw)
                 val rx = dx * cosY - dz * sinY
                 val rz0 = dx * sinY + dz * cosY
 
-                // Rotate around X (pitch)
                 val ry = dy * cosP - rz0 * sinP
                 val rz = dy * sinP + rz0 * cosP
 
-                // Gentle perspective division
                 val denom = (camDist - rz).coerceAtLeast(camDist * 0.25f)
                 val persp = camDist / denom
                 val sx = cxScreen + rx * activeScale * persp
@@ -216,89 +205,91 @@ fun ToolpathViewport(
                 return ProjectedPoint(sx, sy, rz)
             }
 
-            // 1. Background Grid Floor
-            val gridSpan = max(max(hiX - loX, hiZ - loZ), 60f)
-            val halfGrid = ((gridSpan * 0.8f) / 10f).toInt().coerceIn(4, 24) * 10f
-            val step = (halfGrid / 8f).coerceAtLeast(5f)
-            val gCx = ((loX + hiX) * 0.5f / step).toInt() * step
-            val gCz = ((loZ + hiZ) * 0.5f / step).toInt() * step
-            val gridY = if (machineType == MachineType.LATHE_2AXIS) 0f else min(0f, loY)
-            val gridColor = Color(0xFF1F2B3D)
+            // 1. Background Grid Floor & Stock Wireframe Box
+            if (uiSettings.showGridAndStock) {
+                val gridSpan = max(max(hiX - loX, hiZ - loZ), 60f)
+                val halfGrid = ((gridSpan * 0.8f) / 10f).toInt().coerceIn(4, 24) * 10f
+                val step = (halfGrid / 8f).coerceAtLeast(5f)
+                val gCx = ((loX + hiX) * 0.5f / step).toInt() * step
+                val gCz = ((loZ + hiZ) * 0.5f / step).toInt() * step
+                val gridY = if (machineType == MachineType.LATHE_2AXIS) 0f else min(0f, loY)
+                val gridColor = Color(0xFF1F2B3D)
 
-            var gv = -halfGrid
-            while (gv <= halfGrid + 0.01f) {
-                val a = project(Vec3(gCx + gv, gridY, gCz - halfGrid))
-                val b = project(Vec3(gCx + gv, gridY, gCz + halfGrid))
-                drawLine(gridColor, Offset(a.sx, a.sy), Offset(b.sx, b.sy), strokeWidth = 1.2f)
+                var gv = -halfGrid
+                while (gv <= halfGrid + 0.01f) {
+                    val a = project(Vec3(gCx + gv, gridY, gCz - halfGrid))
+                    val b = project(Vec3(gCx + gv, gridY, gCz + halfGrid))
+                    drawLine(gridColor, Offset(a.sx, a.sy), Offset(b.sx, b.sy), strokeWidth = 1.2f)
 
-                val c = project(Vec3(gCx - halfGrid, gridY, gCz + gv))
-                val d = project(Vec3(gCx + halfGrid, gridY, gCz + gv))
-                drawLine(gridColor, Offset(c.sx, c.sy), Offset(d.sx, d.sy), strokeWidth = 1.2f)
-                gv += step
+                    val c = project(Vec3(gCx - halfGrid, gridY, gCz + gv))
+                    val d = project(Vec3(gCx + halfGrid, gridY, gCz + gv))
+                    drawLine(gridColor, Offset(c.sx, c.sy), Offset(d.sx, d.sy), strokeWidth = 1.2f)
+                    gv += step
+                }
+
+                val boxColor = Color(0xFF334B69).copy(alpha = 0.55f)
+                val corners = listOf(
+                    Vec3(loX, loY, loZ), Vec3(hiX, loY, loZ), Vec3(hiX, loY, hiZ), Vec3(loX, loY, hiZ),
+                    Vec3(loX, hiY, loZ), Vec3(hiX, hiY, loZ), Vec3(hiX, hiY, hiZ), Vec3(loX, hiY, hiZ),
+                ).map { project(it) }
+                val boxEdges = listOf(
+                    0 to 1, 1 to 2, 2 to 3, 3 to 0,
+                    4 to 5, 5 to 6, 6 to 7, 7 to 4,
+                    0 to 4, 1 to 5, 2 to 6, 3 to 7,
+                )
+                for ((i1, i2) in boxEdges) {
+                    drawLine(
+                        color = boxColor,
+                        start = Offset(corners[i1].sx, corners[i1].sy),
+                        end = Offset(corners[i2].sx, corners[i2].sy),
+                        strokeWidth = 1.5f,
+                    )
+                }
             }
 
-            // 2. Stock Wireframe Bounding Box
-            val boxColor = Color(0xFF334B69).copy(alpha = 0.55f)
-            val corners = listOf(
-                Vec3(loX, loY, loZ), Vec3(hiX, loY, loZ), Vec3(hiX, loY, hiZ), Vec3(loX, loY, hiZ),
-                Vec3(loX, hiY, loZ), Vec3(hiX, hiY, loZ), Vec3(hiX, hiY, hiZ), Vec3(loX, hiY, hiZ),
-            ).map { project(it) }
-            val boxEdges = listOf(
-                0 to 1, 1 to 2, 2 to 3, 3 to 0,
-                4 to 5, 5 to 6, 6 to 7, 7 to 4,
-                0 to 4, 1 to 5, 2 to 6, 3 to 7,
-            )
-            for ((i1, i2) in boxEdges) {
-                drawLine(
-                    color = boxColor,
-                    start = Offset(corners[i1].sx, corners[i1].sy),
-                    end = Offset(corners[i2].sx, corners[i2].sy),
-                    strokeWidth = 1.5f,
-                )
+            // 2. Origin Triad Axes + Labels
+            if (uiSettings.showAxes) {
+                val axisLen = (span * 0.24f).coerceIn(10f, 36f)
+                val originP = project(Vec3(0f, 0f, 0f))
+                if (machineType == MachineType.LATHE_2AXIS) {
+                    val zNegP = project(Vec3(-axisLen * 1.4f, 0f, 0f))
+                    val zPosP = project(Vec3(axisLen * 1.4f, 0f, 0f))
+                    val xPosP = project(Vec3(0f, axisLen, 0f))
+                    drawLine(Color(0xFF38BDF8), Offset(zNegP.sx, zNegP.sy), Offset(zPosP.sx, zPosP.sy), strokeWidth = 2.6f)
+                    drawLine(Color(0xFFF87171), Offset(originP.sx, originP.sy), Offset(xPosP.sx, xPosP.sy), strokeWidth = 2.8f)
+
+                    drawText(
+                        textMeasurer, "Z", Offset(zPosP.sx + 4f, zPosP.sy - 14f),
+                        style = TextStyle(color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
+                    )
+                    drawText(
+                        textMeasurer, "X", Offset(xPosP.sx + 4f, xPosP.sy - 14f),
+                        style = TextStyle(color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
+                    )
+                } else {
+                    val xPosP = project(Vec3(axisLen, 0f, 0f))
+                    val yPosP = project(Vec3(0f, 0f, -axisLen))
+                    val zPosP = project(Vec3(0f, axisLen, 0f))
+                    drawLine(Color(0xFFF87171), Offset(originP.sx, originP.sy), Offset(xPosP.sx, xPosP.sy), strokeWidth = 2.8f)
+                    drawLine(Color(0xFF4ADE80), Offset(originP.sx, originP.sy), Offset(yPosP.sx, yPosP.sy), strokeWidth = 2.8f)
+                    drawLine(Color(0xFF38BDF8), Offset(originP.sx, originP.sy), Offset(zPosP.sx, zPosP.sy), strokeWidth = 2.8f)
+
+                    drawText(
+                        textMeasurer, "X", Offset(xPosP.sx + 4f, xPosP.sy - 10f),
+                        style = TextStyle(color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
+                    )
+                    drawText(
+                        textMeasurer, "Y", Offset(yPosP.sx + 4f, yPosP.sy - 10f),
+                        style = TextStyle(color = Color(0xFF4ADE80), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
+                    )
+                    drawText(
+                        textMeasurer, "Z", Offset(zPosP.sx + 4f, zPosP.sy - 14f),
+                        style = TextStyle(color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
+                    )
+                }
             }
 
-            // 3. Origin Triad Axes + Labels
-            val axisLen = (span * 0.24f).coerceIn(10f, 36f)
-            val originP = project(Vec3(0f, 0f, 0f))
-            if (machineType == MachineType.LATHE_2AXIS) {
-                // Lathe Z (horizontal spindle axis), Lathe X (radial up)
-                val zNegP = project(Vec3(-axisLen * 1.4f, 0f, 0f))
-                val zPosP = project(Vec3(axisLen * 1.4f, 0f, 0f))
-                val xPosP = project(Vec3(0f, axisLen, 0f))
-                drawLine(Color(0xFF38BDF8), Offset(zNegP.sx, zNegP.sy), Offset(zPosP.sx, zPosP.sy), strokeWidth = 2.6f)
-                drawLine(Color(0xFFF87171), Offset(originP.sx, originP.sy), Offset(xPosP.sx, xPosP.sy), strokeWidth = 2.8f)
-
-                drawText(
-                    textMeasurer, "Z", Offset(zPosP.sx + 4f, zPosP.sy - 14f),
-                    style = TextStyle(color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
-                )
-                drawText(
-                    textMeasurer, "X", Offset(xPosP.sx + 4f, xPosP.sy - 14f),
-                    style = TextStyle(color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
-                )
-            } else {
-                val xPosP = project(Vec3(axisLen, 0f, 0f))
-                val yPosP = project(Vec3(0f, 0f, -axisLen))
-                val zPosP = project(Vec3(0f, axisLen, 0f))
-                drawLine(Color(0xFFF87171), Offset(originP.sx, originP.sy), Offset(xPosP.sx, xPosP.sy), strokeWidth = 2.8f)
-                drawLine(Color(0xFF4ADE80), Offset(originP.sx, originP.sy), Offset(yPosP.sx, yPosP.sy), strokeWidth = 2.8f)
-                drawLine(Color(0xFF38BDF8), Offset(originP.sx, originP.sy), Offset(zPosP.sx, zPosP.sy), strokeWidth = 2.8f)
-
-                drawText(
-                    textMeasurer, "X", Offset(xPosP.sx + 4f, xPosP.sy - 10f),
-                    style = TextStyle(color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
-                )
-                drawText(
-                    textMeasurer, "Y", Offset(yPosP.sx + 4f, yPosP.sy - 10f),
-                    style = TextStyle(color = Color(0xFF4ADE80), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
-                )
-                drawText(
-                    textMeasurer, "Z", Offset(zPosP.sx + 4f, zPosP.sy - 14f),
-                    style = TextStyle(color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFont),
-                )
-            }
-
-            // 4. Drill Hole Target Circles & Bottom Crosshairs
+            // 3. Drill Hole Target Circles & Bottom Crosshairs
             val holeSides = 12
             val holeRad = 1.6f
             for (hole in parsedProgram.holes) {
@@ -314,7 +305,7 @@ fun ToolpathViewport(
                     }
                     val p = project(ringWorld)
                     if (prevP != null) {
-                        drawLine(DrillRose.copy(alpha = 0.85f), Offset(prevP.sx, prevP.sy), Offset(p.sx, p.sy), strokeWidth = 2.0f)
+                        drawLine(DrillRose.copy(alpha = 0.85f), Offset(prevP.sx, prevP.sy), Offset(p.sx, p.sy), strokeWidth = 2.0f * strokeScale)
                     }
                     prevP = p
                 }
@@ -323,11 +314,11 @@ fun ToolpathViewport(
                 val b2 = project(Vec3(botW.x + holeRad, botW.y, botW.z))
                 val b3 = project(Vec3(botW.x, botW.y, botW.z - holeRad))
                 val b4 = project(Vec3(botW.x, botW.y, botW.z + holeRad))
-                drawLine(DrillRose.copy(alpha = 0.85f), Offset(b1.sx, b1.sy), Offset(b2.sx, b2.sy), strokeWidth = 2.0f)
-                drawLine(DrillRose.copy(alpha = 0.85f), Offset(b3.sx, b3.sy), Offset(b4.sx, b4.sy), strokeWidth = 2.0f)
+                drawLine(DrillRose.copy(alpha = 0.85f), Offset(b1.sx, b1.sy), Offset(b2.sx, b2.sy), strokeWidth = 2.0f * strokeScale)
+                drawLine(DrillRose.copy(alpha = 0.85f), Offset(b3.sx, b3.sy), Offset(b4.sx, b4.sy), strokeWidth = 2.0f * strokeScale)
             }
 
-            // 5. Build & Depth-Sort Toolpath Segments
+            // 4. Build & Depth-Sort Toolpath Segments
             val segs = parsedProgram.segments
             if (segs.isNotEmpty()) {
                 val clampedIdx = simSegmentIndex.coerceIn(0, segs.lastIndex)
@@ -350,7 +341,6 @@ fun ToolpathViewport(
                         toWorld(seg.end, machineType)
                     }
 
-                    // If ghost is active and we are mid-segment on clampedIdx, also draw ghost tail
                     if (i == clampedIdx && showGhost && simSegmentFraction < 0.99f) {
                         val fullEndWorld = toWorld(seg.end, machineType)
                         val gp1 = project(endWorld)
@@ -359,8 +349,8 @@ fun ToolpathViewport(
                             DrawableLine3D(
                                 p1 = gp1,
                                 p2 = gp2,
-                                color = segmentComposeColor(seg).copy(alpha = 0.22f),
-                                strokeWidth = 1.6f,
+                                color = segmentComposeColor(seg, uiSettings.colorByToolNumber).copy(alpha = 0.22f),
+                                strokeWidth = 1.6f * strokeScale,
                                 dashed = seg.kind == SegmentKind.RAPID,
                                 avgDepth = (gp1.depth + gp2.depth) * 0.5f,
                             )
@@ -369,14 +359,14 @@ fun ToolpathViewport(
 
                     val p1 = project(aWorld)
                     val p2 = project(endWorld)
-                    val baseCol = segmentComposeColor(seg)
+                    val baseCol = segmentComposeColor(seg, uiSettings.colorByToolNumber)
                     val color = if (isFuture) baseCol.copy(alpha = 0.20f) else baseCol
                     val width = when {
                         isFuture -> 1.5f
                         i == clampedIdx -> 5.2f
                         seg.kind == SegmentKind.RAPID -> 2.1f
                         else -> 3.4f
-                    }
+                    } * strokeScale
                     linesToDraw.add(
                         DrawableLine3D(
                             p1 = p1,
@@ -389,7 +379,6 @@ fun ToolpathViewport(
                     )
                 }
 
-                // Painter's algorithm: farthest first
                 linesToDraw.sortBy { it.avgDepth }
                 for (item in linesToDraw) {
                     drawLine(
@@ -402,7 +391,7 @@ fun ToolpathViewport(
                     )
                 }
 
-                // 6. Animated 3D Toolhead at Exact Tip Position
+                // 5. Animated 3D Toolhead at Exact Tip Position
                 val activeSeg = segs[clampedIdx]
                 val tipCnc = Vec3(
                     activeSeg.start.x + (activeSeg.end.x - activeSeg.start.x) * simSegmentFraction,
@@ -412,7 +401,6 @@ fun ToolpathViewport(
                 val tipWorld = toWorld(tipCnc, machineType)
                 val tipProj = project(tipWorld)
 
-                // Glow halo at tool tip
                 drawCircle(
                     color = Color(0xFFFACC15).copy(alpha = 0.30f),
                     radius = 12f,
@@ -424,7 +412,6 @@ fun ToolpathViewport(
                 val spinRad = toolSpinDeg * (PI / 180.0).toFloat()
 
                 if (machineType == MachineType.LATHE_2AXIS) {
-                    // Lathe tool holder pointing down toward workpiece
                     val shankTop = project(Vec3(tipWorld.x + toolHeight * 0.35f, tipWorld.y + toolHeight, tipWorld.z))
                     val shankLeft = project(Vec3(tipWorld.x - toolRadius, tipWorld.y + toolHeight * 0.4f, tipWorld.z))
                     val shankRight = project(Vec3(tipWorld.x + toolRadius * 2.2f, tipWorld.y + toolHeight * 0.4f, tipWorld.z))
@@ -433,7 +420,6 @@ fun ToolpathViewport(
                     drawLine(Color(0xFF93C5FD), Offset(shankLeft.sx, shankLeft.sy), Offset(shankTop.sx, shankTop.sy), strokeWidth = 3.0f)
                     drawLine(Color(0xFF93C5FD), Offset(shankRight.sx, shankRight.sy), Offset(shankTop.sx, shankTop.sy), strokeWidth = 3.0f)
                 } else {
-                    // Rotating 3D Endmill / Drill Spindle
                     val flutes = 6
                     val shoulderY = tipWorld.y + toolHeight * 0.25f
                     val topY = tipWorld.y + toolHeight
@@ -463,8 +449,8 @@ fun ToolpathViewport(
         // Top-left Live Coordinate & Modal Readout Overlay (DRO)
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = CadPanel.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, CadBorder),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp),
@@ -478,7 +464,7 @@ fun ToolpathViewport(
                 Text(
                     text = coordsText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = CadCyan,
+                    color = accentColor,
                 )
                 val modalText = if (currentSeg != null) {
                     "${currentSeg.gCodeLabel} • T${currentSeg.toolNumber} • F${currentSeg.feed.toInt()} • S${currentSeg.spindleRpm}"
@@ -533,8 +519,8 @@ fun ToolpathViewport(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = CadPanel.copy(alpha = 0.90f),
-                    border = BorderStroke(1.dp, CadBorder),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     onClick = {
                         zoomFactor = 1f
                         panOffset = Offset.Zero
@@ -548,26 +534,25 @@ fun ToolpathViewport(
                         Icon(
                             Icons.Rounded.CenterFocusStrong,
                             contentDescription = stringResource(R.string.sim_fit_view),
-                            tint = CadCyan,
+                            tint = accentColor,
                             modifier = Modifier.size(16.dp),
                         )
                     }
                 }
             }
 
-            // One-finger Zoom +/- buttons (helpful on mobile browsers & touchscreens)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = CadSurface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, CadBorder),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     onClick = { zoomFactor = (zoomFactor * 1.25f).coerceIn(0.25f, 8f) },
                     modifier = Modifier.testTag("cam_zoom_in"),
                 ) {
                     Icon(
                         Icons.Rounded.Add,
                         contentDescription = "Yakınlaştır",
-                        tint = CadCyan,
+                        tint = accentColor,
                         modifier = Modifier
                             .padding(6.dp)
                             .size(16.dp),
@@ -575,15 +560,15 @@ fun ToolpathViewport(
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = CadSurface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, CadBorder),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     onClick = { zoomFactor = (zoomFactor / 1.25f).coerceIn(0.25f, 8f) },
                     modifier = Modifier.testTag("cam_zoom_out"),
                 ) {
                     Icon(
                         Icons.Rounded.Remove,
                         contentDescription = "Uzaklaştır",
-                        tint = CadCyan,
+                        tint = accentColor,
                         modifier = Modifier
                             .padding(6.dp)
                             .size(16.dp),
@@ -603,9 +588,13 @@ fun ToolpathViewport(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LegendPill(color = RapidAmber, label = "G00 Boşta")
-            for (t in parsedProgram.toolsUsed.take(4)) {
-                val c = ToolColorPalette[(t - 1).coerceAtLeast(0) % ToolColorPalette.size]
-                LegendPill(color = c, label = "T$t Kesim")
+            if (uiSettings.colorByToolNumber) {
+                for (t in parsedProgram.toolsUsed.take(4)) {
+                    val c = ToolColorPalette[(t - 1).coerceAtLeast(0) % ToolColorPalette.size]
+                    LegendPill(color = c, label = "T$t Kesim")
+                }
+            } else {
+                LegendPill(color = CadCyan, label = "G01 Kesim")
             }
             LegendPill(color = ArcCwTeal, label = "G02")
             LegendPill(color = ArcCcwLime, label = "G03")
@@ -636,8 +625,8 @@ fun ToolpathViewport(
                 onClick = onToggleGhost,
                 label = { Text("Önizleme", style = MaterialTheme.typography.labelSmall) },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = CadCyan.copy(alpha = 0.20f),
-                    selectedLabelColor = CadCyan,
+                    selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                    selectedLabelColor = accentColor,
                 ),
                 modifier = Modifier.testTag("toggle_ghost_chip"),
             )
@@ -653,13 +642,17 @@ private fun toWorld(cnc: Vec3, machine: MachineType): Vec3 {
     }
 }
 
-private fun segmentComposeColor(s: ToolpathSegment): Color {
+private fun segmentComposeColor(s: ToolpathSegment, colorByToolNumber: Boolean): Color {
     return when (s.kind) {
         SegmentKind.RAPID -> RapidAmber
         SegmentKind.ARC_CW -> ArcCwTeal
         SegmentKind.ARC_CCW -> ArcCcwLime
         SegmentKind.DRILL -> DrillRose
-        SegmentKind.LINEAR -> ToolColorPalette[(s.toolNumber - 1).coerceAtLeast(0) % ToolColorPalette.size]
+        SegmentKind.LINEAR -> if (colorByToolNumber) {
+            ToolColorPalette[(s.toolNumber - 1).coerceAtLeast(0) % ToolColorPalette.size]
+        } else {
+            CadCyan
+        }
     }
 }
 
@@ -671,8 +664,8 @@ private fun CameraChip(
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = CadPanel.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, CadBorder),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         onClick = onClick,
         modifier = Modifier.testTag(tag),
     ) {
@@ -689,8 +682,8 @@ private fun CameraChip(
 private fun LegendPill(color: Color, label: String) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = CadPanel.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, CadBorder),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),

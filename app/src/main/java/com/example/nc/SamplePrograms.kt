@@ -147,5 +147,72 @@ G01 X60 Y50 F400
 G00 Z25
             """.trimIndent(),
         ),
+        SampleProgramTemplate(
+            name = "Robodrill Yüksek Hız & Delik",
+            machineType = MachineType.MILL_3AXIS,
+            dialect = ControllerDialect.FANUC_ROBODRILL,
+            latheDiameterMode = false,
+            code = """
+%
+O3005 (FANUC ROBODRILL HIZLI DELIK & CEP)
+G21 G17 G90 G40 G80
+T01 M06 (10MM KARBUR PARMAK FREZE)
+S8000 M03
+G05.1 Q1
+G00 X15.0 Y15.0 Z15.0
+G01 Z-3.5 F900
+G01 X75.0 Y15.0 F1800
+G03 X85.0 Y25.0 I0 J10.0
+G01 X85.0 Y55.0
+G03 X75.0 Y65.0 I-10.0 J0
+G01 X15.0 Y65.0
+G03 X5.0 Y55.0 I0 J-10.0
+G01 X5.0 Y25.0
+G03 X15.0 Y15.0 I10.0 J0
+G05.1 Q0
+G00 Z25.0
+
+T02 M06 (M8 KILAVUZ / MATKAP)
+S2800 M03
+G00 X25.0 Y40.0 Z15.0
+G81 X25.0 Y40.0 Z-12.0 R3.0 F320
+X45.0 Y40.0
+X65.0 Y40.0
+G80
+G00 Z30.0
+M05
+M30
+%
+            """.trimIndent(),
+        ),
+        SampleProgramTemplate(
+            name = "Fadal CNC 88 Kalıp Konturu",
+            machineType = MachineType.MILL_3AXIS,
+            dialect = ControllerDialect.FADAL_CNC88,
+            latheDiameterMode = false,
+            code = """
+%
+O4010 (FADAL CNC 88 E1 OFSET KALIP)
+G90 G17 G21 E1
+T01 M06
+S4200 M03
+G00 X0 Y0 Z20.0
+G00 X12.0 Y12.0 Z4.0
+G01 Z-5.0 F280
+G01 X68.0 Y12.0 F720
+G01 X68.0 Y48.0
+G01 X12.0 Y48.0
+G01 X12.0 Y12.0
+G00 Z20.0
+T02 M06
+S3200 M03
+G83 X40.0 Y30.0 Z-15.0 R2.5 Q3.5 F160
+G80
+G00 Z30.0
+M05
+M30
+%
+            """.trimIndent(),
+        ),
     )
 }

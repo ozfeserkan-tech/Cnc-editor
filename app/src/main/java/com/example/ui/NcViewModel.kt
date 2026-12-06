@@ -11,6 +11,7 @@ import com.example.nc.NcParser
 import com.example.nc.NcTransformTools
 import com.example.nc.ParsedProgram
 import com.example.nc.SamplePrograms
+import com.example.nc.SegmentKind
 import com.example.nc.ToolpathSegment
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,11 +40,13 @@ data class NcWorkspaceState(
     val playbackSpeed: Float = 1f,
     val simSegmentIndex: Int = 0,
     val simSegmentFraction: Float = 1f,
+    val simScrollTick: Long = 0L,
     val showRapid: Boolean = true,
     val showGhost: Boolean = true,
     val undoStack: List<String> = emptyList(),
     val redoStack: List<String> = emptyList(),
     val savedPrograms: List<NcProgramEntity> = emptyList(),
+    val uiSettings: UiAppearanceSettings = UiAppearanceSettings(),
     val statusBanner: String? = null,
 ) {
     val activeLineIndex: Int
@@ -64,9 +67,14 @@ data class NcWorkspaceState(
 
 class NcViewModel(
     private val repository: NcRepository,
+    private val uiPrefsStore: UiPreferencesStore? = null,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(NcWorkspaceState())
+    private val _state = MutableStateFlow(
+        NcWorkspaceState(
+            uiSettings = uiPrefsStore?.load() ?: UiAppearanceSettings(),
+        )
+    )
     val state: StateFlow<NcWorkspaceState> = _state.asStateFlow()
 
     private var playJob: Job? = null
@@ -85,13 +93,35 @@ class NcViewModel(
                 }
             }
         }
-        // Start with the full toolpath visible at the final segment or ready at start?
-        // Show full toolpath initially (last segment) so user sees the 3D part immediately,
-        // and pressing Play starts from the beginning!
         val segCount = _state.value.parsedProgram.segments.size
         if (segCount > 0) {
             _state.update { it.copy(simSegmentIndex = segCount - 1, simSegmentFraction = 1f) }
         }
+    }
+
+    // --- UI Appearance Settings ---
+    private fun updateUiSettings(transform: (UiAppearanceSettings) -> UiAppearanceSettings) {
+        _state.update { cur ->
+            val updated = transform(cur.uiSettings)
+            uiPrefsStore?.save(updated)
+            cur.copy(uiSettings = updated)
+        }
+    }
+
+    fun setColorTheme(theme: CncColorTheme) = updateUiSettings { it.copy(colorTheme = theme) }
+    fun setEditorFontSize(sp: Int) = updateUiSettings { it.copy(editorFontSizeSp = sp) }
+    fun setShowLineNumbers(show: Boolean) = updateUiSettings { it.copy(showLineNumbers = show) }
+    fun setAutoScrollActiveLine(auto: Boolean) = updateUiSettings { it.copy(autoScrollActiveLine = auto) }
+    fun setHighlightActiveLine(highlight: Boolean) = updateUiSettings { it.copy(highlightActiveLine = highlight) }
+    fun setToolpathStrokeScale(scale: Float) = updateUiSettings { it.copy(toolpathStrokeScale = scale) }
+    fun setShowGridAndStock(show: Boolean) = updateUiSettings { it.copy(showGridAndStock = show) }
+    fun setShowAxes(show: Boolean) = updateUiSettings { it.copy(showAxes = show) }
+    fun setColorByToolNumber(byTool: Boolean) = updateUiSettings { it.copy(colorByToolNumber = byTool) }
+
+    fun resetUiSettings() {
+        val defaults = UiAppearanceSettings()
+        uiPrefsStore?.save(defaults)
+        _state.update { it.copy(uiSettings = defaults, statusBanner = "Arayüz ayarları sıfırlandı") }
     }
 
     fun updateCode(newCode: String, pushUndo: Boolean = true) {
@@ -228,22 +258,39 @@ class NcViewModel(
 
     fun resetSimulation() {
         pauseSimulation()
-        _state.update { it.copy(simSegmentIndex = 0, simSegmentFraction = 0f) }
+        _state.update {
+            it.copy(
+                simSegmentIndex = 0,
+                simSegmentFraction = 0f,
+                simScrollTick = it.simScrollTick + 1,
+            )
+        }
     }
 
     fun showAllToolpath() {
         pauseSimulation()
         val lastIdx = (_state.value.parsedProgram.segments.size - 1).coerceAtLeast(0)
-        _state.update { it.copy(simSegmentIndex = lastIdx, simSegmentFraction = 1f) }
+        _state.update {
+            it.copy(
+                simSegmentIndex = lastIdx,
+                simSegmentFraction = 1f,
+                simScrollTick = it.simScrollTick + 1,
+            )
+        }
     }
 
     private fun startPlayback() {
         val segs = _state.value.parsedProgram.segments
         if (segs.isEmpty()) return
 
-        // If already at the very end, restart from 0
         if (_state.value.simSegmentIndex >= segs.lastIndex && _state.value.simSegmentFraction >= 0.99f) {
-            _state.update { it.copy(simSegmentIndex = 0, simSegmentFraction = 0f) }
+            _state.update {
+                it.copy(
+                    simSegmentIndex = 0,
+                    simSegmentFraction = 0f,
+                    simScrollTick = it.simScrollTick + 1,
+                )
+            }
         }
 
         _state.update { it.copy(isPlaying = true) }
@@ -261,11 +308,12 @@ class NcViewModel(
                 }
 
                 var idx = cur.simSegmentIndex.coerceIn(0, list.lastIndex)
+                val prevLine = list[idx].lineIndex
                 var frac = cur.simSegmentFraction
                 val seg = list[idx]
                 val segLen = segmentLength(seg).coerceAtLeast(0.5f)
                 val unitsPerSec = when (seg.kind) {
-                    com.example.nc.SegmentKind.RAPID -> 90f
+                    SegmentKind.RAPID -> 90f
                     else -> 36f
                 } * cur.playbackSpeed
                 val dFrac = ((unitsPerSec * (tickMs / 1000f)) / segLen).coerceIn(0.03f, 0.85f)
@@ -277,20 +325,25 @@ class NcViewModel(
                         frac -= 1f
                         if (frac > 1f) frac = 0.2f
                     } else {
-                        frac = 1f
                         _state.update {
                             it.copy(
                                 simSegmentIndex = idx,
                                 simSegmentFraction = 1f,
                                 isPlaying = false,
+                                simScrollTick = it.simScrollTick + 1,
                             )
                         }
                         return@launch
                     }
                 }
 
+                val nextLine = list[idx].lineIndex
                 _state.update {
-                    it.copy(simSegmentIndex = idx, simSegmentFraction = frac.coerceIn(0f, 1f))
+                    it.copy(
+                        simSegmentIndex = idx,
+                        simSegmentFraction = frac.coerceIn(0f, 1f),
+                        simScrollTick = if (nextLine != prevLine) it.simScrollTick + 1 else it.simScrollTick,
+                    )
                 }
             }
         }
@@ -302,10 +355,15 @@ class NcViewModel(
         if (segs.isEmpty()) return
         val curIdx = _state.value.simSegmentIndex.coerceIn(0, segs.lastIndex)
         if (_state.value.simSegmentFraction < 0.99f) {
-            // Complete current line first
             val curLine = segs[curIdx].lineIndex
             val lastSegOfLine = segs.indexOfLast { it.lineIndex == curLine }.coerceAtLeast(curIdx)
-            _state.update { it.copy(simSegmentIndex = lastSegOfLine, simSegmentFraction = 1f) }
+            _state.update {
+                it.copy(
+                    simSegmentIndex = lastSegOfLine,
+                    simSegmentFraction = 1f,
+                    simScrollTick = it.simScrollTick + 1,
+                )
+            }
             return
         }
         val curLine = segs[curIdx].lineIndex
@@ -313,7 +371,13 @@ class NcViewModel(
         if (nextSegIdx >= 0) {
             val targetLine = segs[nextSegIdx].lineIndex
             val lastOfTarget = segs.indexOfLast { it.lineIndex == targetLine }.coerceAtLeast(nextSegIdx)
-            _state.update { it.copy(simSegmentIndex = lastOfTarget, simSegmentFraction = 1f) }
+            _state.update {
+                it.copy(
+                    simSegmentIndex = lastOfTarget,
+                    simSegmentFraction = 1f,
+                    simScrollTick = it.simScrollTick + 1,
+                )
+            }
         }
     }
 
@@ -325,9 +389,21 @@ class NcViewModel(
         val curLine = segs[curIdx].lineIndex
         val prevIdx = segs.indexOfLast { it.lineIndex < curLine }
         if (prevIdx >= 0) {
-            _state.update { it.copy(simSegmentIndex = prevIdx, simSegmentFraction = 1f) }
+            _state.update {
+                it.copy(
+                    simSegmentIndex = prevIdx,
+                    simSegmentFraction = 1f,
+                    simScrollTick = it.simScrollTick + 1,
+                )
+            }
         } else {
-            _state.update { it.copy(simSegmentIndex = 0, simSegmentFraction = 0f) }
+            _state.update {
+                it.copy(
+                    simSegmentIndex = 0,
+                    simSegmentFraction = 0f,
+                    simScrollTick = it.simScrollTick + 1,
+                )
+            }
         }
     }
 
@@ -339,7 +415,13 @@ class NcViewModel(
         val pos = clamped * segs.lastIndex
         val idx = pos.toInt().coerceIn(0, segs.lastIndex)
         val segFrac = if (idx == segs.lastIndex && clamped >= 0.995f) 1f else (pos - idx).coerceIn(0f, 1f)
-        _state.update { it.copy(simSegmentIndex = idx, simSegmentFraction = segFrac) }
+        _state.update {
+            it.copy(
+                simSegmentIndex = idx,
+                simSegmentFraction = segFrac,
+                simScrollTick = it.simScrollTick + 1,
+            )
+        }
     }
 
     fun jumpToLine(lineIndex: Int) {
@@ -353,7 +435,13 @@ class NcViewModel(
             fallback >= 0 -> fallback
             else -> 0
         }
-        _state.update { it.copy(simSegmentIndex = target, simSegmentFraction = 1f) }
+        _state.update {
+            it.copy(
+                simSegmentIndex = target,
+                simSegmentFraction = 1f,
+                simScrollTick = it.simScrollTick + 1,
+            )
+        }
     }
 
     // --- Quick NC Manipulation Commands ---
@@ -364,7 +452,7 @@ class NcViewModel(
 
     fun applyStripLineNumbers() {
         updateCode(NcTransformTools.stripLineNumbers(_state.value.code))
-        _state.update { it.copy(statusBanner = "N satır numaraları temizlendi") }
+        _state.update { it.copy(statusBanner = "N satır numaraları kaldırıldı") }
     }
 
     fun applyFormatSpaces() {
@@ -430,6 +518,7 @@ class NcViewModel(
                 parsedProgram = parsed,
                 simSegmentIndex = lastIdx,
                 simSegmentFraction = 1f,
+                simScrollTick = it.simScrollTick + 1,
                 undoStack = emptyList(),
                 redoStack = emptyList(),
                 statusBanner = "${entity.name} yüklendi",
@@ -455,6 +544,7 @@ class NcViewModel(
                 parsedProgram = parsed,
                 simSegmentIndex = lastIdx,
                 simSegmentFraction = 1f,
+                simScrollTick = it.simScrollTick + 1,
                 undoStack = emptyList(),
                 redoStack = emptyList(),
                 statusBanner = "Yeni program oluşturuldu",
@@ -504,10 +594,11 @@ class NcViewModel(
         } else {
             cur.machineType
         }
-        val guessedDialect = if (normalized.contains("CYCLE8", ignoreCase = true) || normalized.contains(";")) {
-            ControllerDialect.SIEMENS_SINUMERIK
-        } else {
-            cur.dialect
+        val guessedDialect = when {
+            normalized.contains("CYCLE8", ignoreCase = true) || normalized.contains(";") -> ControllerDialect.SIEMENS_SINUMERIK
+            normalized.contains("G05.1", ignoreCase = true) -> ControllerDialect.FANUC_ROBODRILL
+            normalized.contains(Regex("\\bE\\d+\\b")) -> ControllerDialect.FADAL_CNC88
+            else -> cur.dialect
         }
         val parsed = NcParser.parse(normalized, guessedMachine, guessedDialect, cur.latheDiameterMode)
         val lastIdx = (parsed.segments.size - 1).coerceAtLeast(0)
@@ -521,6 +612,7 @@ class NcViewModel(
                 parsedProgram = parsed,
                 simSegmentIndex = lastIdx,
                 simSegmentFraction = 1f,
+                simScrollTick = it.simScrollTick + 1,
                 undoStack = emptyList(),
                 redoStack = emptyList(),
                 statusBanner = "$fileName içe aktarıldı",
@@ -535,10 +627,13 @@ class NcViewModel(
         return hypot(hypot(dx, dy), dz)
     }
 
-    class Factory(private val repository: NcRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: NcRepository,
+        private val uiPrefsStore: UiPreferencesStore? = null,
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return NcViewModel(repository) as T
+            return NcViewModel(repository, uiPrefsStore) as T
         }
     }
 }

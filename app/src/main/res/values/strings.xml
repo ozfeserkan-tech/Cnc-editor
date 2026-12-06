@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">CNC SimPro</string>
+    <string name="app_name">Ozfe CNC</string>
 
     <string name="tab_sim_3d">3D Simülasyon</string>
     <string name="tab_editor">NC Editör</string>
@@ -8,14 +8,11 @@
 
     <string name="machine_mill">3-Eksen Freze</string>
     <string name="machine_lathe">2-Eksen Torna</string>
-    <string name="controller_fanuc">Fanuc / ISO</string>
-    <string name="controller_siemens">Siemens Sinumerik</string>
-    <string name="controller_haas">Haas CNC</string>
     <string name="lathe_diameter">X: Çap</string>
     <string name="lathe_radius">X: Yarıçap</string>
 
     <string name="action_find_replace">Bul / Değiştir</string>
-    <string name="action_nc_tools">CNC Komutları</string>
+    <string name="action_ui_settings">Arayüz Ayarları</string>
     <string name="action_programs">Programlar</string>
     <string name="action_import_nc">Dosya Aç (.nc)</string>
     <string name="action_export_nc">Dışa Aktar</string>

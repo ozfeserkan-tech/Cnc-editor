@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_cnc_foreground"
+        android:drawable="@drawable/ozfe_cnc_icon_1796590126062"
         android:gravity="center" />
 </layer-list>

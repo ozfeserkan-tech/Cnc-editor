@@ -32,18 +32,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PrecisionManufacturing
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Badge
@@ -73,27 +70,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.nc.DiagnosticSeverity
 import com.example.nc.NcDiagnostic
 import com.example.render.ToolpathViewport
 import com.example.ui.NcViewModel
 import com.example.ui.NcWorkspaceState
+import com.example.ui.components.AppearanceSettingsSheet
 import com.example.ui.components.FindReplaceDialog
 import com.example.ui.components.MachineSettingsSheet
 import com.example.ui.components.NcCodeEditorPanel
-import com.example.ui.components.NcQuickToolsSheet
 import com.example.ui.components.ProgramsSheet
-import com.example.ui.theme.CadBorder
-import com.example.ui.theme.CadCyan
+import com.example.ui.components.ShiftAxisDialog
 import com.example.ui.theme.CadEmerald
 import com.example.ui.theme.CadError
-import com.example.ui.theme.CadPanel
-import com.example.ui.theme.CadSurface
-import com.example.ui.theme.CadVoid
 import com.example.ui.theme.CadWarning
 
 private enum class WorkspaceTab {
@@ -106,16 +99,17 @@ private enum class WorkspaceTab {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CncMainScreen(
+    state: NcWorkspaceState,
     viewModel: NcViewModel,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by remember { mutableStateOf(WorkspaceTab.SPLIT) }
     var wideLeftTab by remember { mutableStateOf(0) } // 0 = Editor, 1 = Diagnostics
     var showFindDialog by remember { mutableStateOf(false) }
-    var showToolsSheet by remember { mutableStateOf(false) }
+    var showShiftDialog by remember { mutableStateOf(false) }
+    var showAppearanceSheet by remember { mutableStateOf(false) }
     var showMachineSheet by remember { mutableStateOf(false) }
     var showProgramsSheet by remember { mutableStateOf(false) }
 
@@ -163,18 +157,17 @@ fun CncMainScreen(
         BackHandler { activeTab = WorkspaceTab.SPLIT }
     }
 
+    val accent = MaterialTheme.colorScheme.primary
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = CadVoid,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CncTopBar(
                 state = state,
                 onOpenMachineSettings = { showMachineSheet = true },
-                onUndo = { viewModel.undo() },
-                onRedo = { viewModel.redo() },
-                onOpenFindReplace = { showFindDialog = true },
-                onOpenQuickTools = { showToolsSheet = true },
+                onOpenAppearanceSettings = { showAppearanceSheet = true },
                 onOpenPrograms = { showProgramsSheet = true },
             )
         },
@@ -187,7 +180,6 @@ fun CncMainScreen(
             val isWide = maxWidth >= 760.dp
 
             if (isWide) {
-                // Tablet / Foldable Side-by-Side Workspace
                 Row(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
@@ -196,8 +188,8 @@ fun CncMainScreen(
                     ) {
                         PrimaryTabRow(
                             selectedTabIndex = wideLeftTab,
-                            containerColor = CadPanel,
-                            contentColor = CadCyan,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = accent,
                         ) {
                             Tab(
                                 selected = wideLeftTab == 0,
@@ -208,9 +200,7 @@ fun CncMainScreen(
                             Tab(
                                 selected = wideLeftTab == 1,
                                 onClick = { wideLeftTab = 1 },
-                                text = {
-                                    DiagnosticsTabLabel(state.parsedProgram.diagnostics)
-                                },
+                                text = { DiagnosticsTabLabel(state.parsedProgram.diagnostics) },
                                 modifier = Modifier.testTag("wide_tab_issues"),
                             )
                         }
@@ -219,9 +209,24 @@ fun CncMainScreen(
                             NcCodeEditorPanel(
                                 code = state.code,
                                 activeLineIndex = state.activeLineIndex,
+                                simScrollTick = state.simScrollTick,
                                 diagnostics = state.parsedProgram.diagnostics,
+                                uiSettings = state.uiSettings,
+                                canUndo = state.undoStack.isNotEmpty(),
+                                canRedo = state.redoStack.isNotEmpty(),
                                 onCodeChange = { viewModel.updateCode(it) },
                                 onJumpToLine = { viewModel.jumpToLine(it) },
+                                onUndo = { viewModel.undo() },
+                                onRedo = { viewModel.redo() },
+                                onOpenFindReplace = { showFindDialog = true },
+                                onRenumber = { viewModel.applyRenumber() },
+                                onStripLineNumbers = { viewModel.applyStripLineNumbers() },
+                                onFormatSpaces = { viewModel.applyFormatSpaces() },
+                                onStripComments = { viewModel.applyStripComments() },
+                                onScaleFeed = { viewModel.applyScaleFeed(it) },
+                                onScaleSpindle = { viewModel.applyScaleSpindle(it) },
+                                onOpenShiftAxis = { showShiftDialog = true },
+                                onMirrorAxis = { viewModel.applyMirrorAxis(it) },
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
@@ -240,7 +245,7 @@ fun CncMainScreen(
                         modifier = Modifier
                             .width(1.dp)
                             .fillMaxHeight()
-                            .background(CadBorder),
+                            .background(MaterialTheme.colorScheme.outline),
                     )
 
                     Column(
@@ -256,6 +261,7 @@ fun CncMainScreen(
                             isPlaying = state.isPlaying,
                             showRapid = state.showRapid,
                             showGhost = state.showGhost,
+                            uiSettings = state.uiSettings,
                             onToggleRapid = { viewModel.toggleRapid() },
                             onToggleGhost = { viewModel.toggleGhost() },
                             modifier = Modifier
@@ -275,12 +281,11 @@ fun CncMainScreen(
                     }
                 }
             } else {
-                // Compact Phone Workspace with Split, 3D Sim, NC Editor, Diagnostics Tabs
                 Column(modifier = Modifier.fillMaxSize()) {
                     PrimaryTabRow(
                         selectedTabIndex = activeTab.ordinal,
-                        containerColor = CadPanel,
-                        contentColor = CadCyan,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = accent,
                     ) {
                         Tab(
                             selected = activeTab == WorkspaceTab.SPLIT,
@@ -318,10 +323,11 @@ fun CncMainScreen(
                                 isPlaying = state.isPlaying,
                                 showRapid = state.showRapid,
                                 showGhost = state.showGhost,
+                                uiSettings = state.uiSettings,
                                 onToggleRapid = { viewModel.toggleRapid() },
                                 onToggleGhost = { viewModel.toggleGhost() },
                                 modifier = Modifier
-                                    .weight(0.45f)
+                                    .weight(0.42f)
                                     .fillMaxWidth(),
                             )
                             SimulationTransportBar(
@@ -337,11 +343,26 @@ fun CncMainScreen(
                             NcCodeEditorPanel(
                                 code = state.code,
                                 activeLineIndex = state.activeLineIndex,
+                                simScrollTick = state.simScrollTick,
                                 diagnostics = state.parsedProgram.diagnostics,
+                                uiSettings = state.uiSettings,
+                                canUndo = state.undoStack.isNotEmpty(),
+                                canRedo = state.redoStack.isNotEmpty(),
                                 onCodeChange = { viewModel.updateCode(it) },
                                 onJumpToLine = { viewModel.jumpToLine(it) },
+                                onUndo = { viewModel.undo() },
+                                onRedo = { viewModel.redo() },
+                                onOpenFindReplace = { showFindDialog = true },
+                                onRenumber = { viewModel.applyRenumber() },
+                                onStripLineNumbers = { viewModel.applyStripLineNumbers() },
+                                onFormatSpaces = { viewModel.applyFormatSpaces() },
+                                onStripComments = { viewModel.applyStripComments() },
+                                onScaleFeed = { viewModel.applyScaleFeed(it) },
+                                onScaleSpindle = { viewModel.applyScaleSpindle(it) },
+                                onOpenShiftAxis = { showShiftDialog = true },
+                                onMirrorAxis = { viewModel.applyMirrorAxis(it) },
                                 modifier = Modifier
-                                    .weight(0.55f)
+                                    .weight(0.58f)
                                     .fillMaxWidth(),
                             )
                         }
@@ -355,6 +376,7 @@ fun CncMainScreen(
                                 isPlaying = state.isPlaying,
                                 showRapid = state.showRapid,
                                 showGhost = state.showGhost,
+                                uiSettings = state.uiSettings,
                                 onToggleRapid = { viewModel.toggleRapid() },
                                 onToggleGhost = { viewModel.toggleGhost() },
                                 modifier = Modifier
@@ -377,9 +399,24 @@ fun CncMainScreen(
                             NcCodeEditorPanel(
                                 code = state.code,
                                 activeLineIndex = state.activeLineIndex,
+                                simScrollTick = state.simScrollTick,
                                 diagnostics = state.parsedProgram.diagnostics,
+                                uiSettings = state.uiSettings,
+                                canUndo = state.undoStack.isNotEmpty(),
+                                canRedo = state.redoStack.isNotEmpty(),
                                 onCodeChange = { viewModel.updateCode(it) },
                                 onJumpToLine = { viewModel.jumpToLine(it) },
+                                onUndo = { viewModel.undo() },
+                                onRedo = { viewModel.redo() },
+                                onOpenFindReplace = { showFindDialog = true },
+                                onRenumber = { viewModel.applyRenumber() },
+                                onStripLineNumbers = { viewModel.applyStripLineNumbers() },
+                                onFormatSpaces = { viewModel.applyFormatSpaces() },
+                                onStripComments = { viewModel.applyStripComments() },
+                                onScaleFeed = { viewModel.applyScaleFeed(it) },
+                                onScaleSpindle = { viewModel.applyScaleSpindle(it) },
+                                onOpenShiftAxis = { showShiftDialog = true },
+                                onMirrorAxis = { viewModel.applyMirrorAxis(it) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
@@ -422,17 +459,27 @@ fun CncMainScreen(
         )
     }
 
-    if (showToolsSheet) {
-        NcQuickToolsSheet(
-            onRenumber = { start, step -> viewModel.applyRenumber(start, step) },
-            onStripNumbers = { viewModel.applyStripLineNumbers() },
-            onFormatSpaces = { viewModel.applyFormatSpaces() },
-            onStripComments = { viewModel.applyStripComments() },
-            onScaleFeed = { factor -> viewModel.applyScaleFeed(factor) },
-            onScaleSpindle = { factor -> viewModel.applyScaleSpindle(factor) },
-            onShiftAxis = { axis, delta -> viewModel.applyShiftAxis(axis, delta) },
-            onMirrorAxis = { axis -> viewModel.applyMirrorAxis(axis) },
-            onDismiss = { showToolsSheet = false },
+    if (showShiftDialog) {
+        ShiftAxisDialog(
+            onApplyShift = { axis, delta -> viewModel.applyShiftAxis(axis, delta) },
+            onDismiss = { showShiftDialog = false },
+        )
+    }
+
+    if (showAppearanceSheet) {
+        AppearanceSettingsSheet(
+            settings = state.uiSettings,
+            onSelectTheme = { viewModel.setColorTheme(it) },
+            onSelectFontSize = { viewModel.setEditorFontSize(it) },
+            onToggleLineNumbers = { viewModel.setShowLineNumbers(it) },
+            onToggleAutoScroll = { viewModel.setAutoScrollActiveLine(it) },
+            onToggleHighlightLine = { viewModel.setHighlightActiveLine(it) },
+            onSelectStrokeScale = { viewModel.setToolpathStrokeScale(it) },
+            onToggleGridStock = { viewModel.setShowGridAndStock(it) },
+            onToggleAxes = { viewModel.setShowAxes(it) },
+            onToggleColorByTool = { viewModel.setColorByToolNumber(it) },
+            onResetDefaults = { viewModel.resetUiSettings() },
+            onDismiss = { showAppearanceSheet = false },
         )
     }
 
@@ -471,93 +518,88 @@ fun CncMainScreen(
 private fun CncTopBar(
     state: NcWorkspaceState,
     onOpenMachineSettings: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
-    onOpenFindReplace: () -> Unit,
-    onOpenQuickTools: () -> Unit,
+    onOpenAppearanceSettings: () -> Unit,
     onOpenPrograms: () -> Unit,
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
-        color = CadPanel,
-        border = BorderStroke(1.dp, CadBorder),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                     Text(
                         text = state.programName,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = CadSurface,
-                        border = BorderStroke(1.dp, CadBorder),
-                        onClick = onOpenMachineSettings,
-                        modifier = Modifier
-                            .padding(top = 3.dp)
-                            .testTag("machine_selector_pill"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Rounded.PrecisionManufacturing,
-                                contentDescription = "Tezgah ve kontrol ünitesi seçimi",
-                                tint = CadCyan,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "${state.machineType.displayName} • ${state.dialect.displayName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CadCyan,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                 }
 
-                IconButton(
-                    onClick = onUndo,
-                    enabled = state.undoStack.isNotEmpty(),
-                    modifier = Modifier.testTag("action_undo"),
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = onOpenMachineSettings,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .testTag("machine_selector_pill"),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = stringResource(R.string.action_undo))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.PrecisionManufacturing,
+                            contentDescription = "Tezgah ve kontrol ünitesi seçimi",
+                            tint = accent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "${state.machineType.displayName} • ${state.dialect.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = onRedo,
-                    enabled = state.redoStack.isNotEmpty(),
-                    modifier = Modifier.testTag("action_redo"),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = stringResource(R.string.action_redo))
-                }
-                IconButton(
-                    onClick = onOpenFindReplace,
-                    modifier = Modifier.testTag("action_find_replace"),
-                ) {
-                    Icon(Icons.Rounded.FindReplace, contentDescription = stringResource(R.string.action_find_replace))
-                }
-                IconButton(
-                    onClick = onOpenQuickTools,
-                    modifier = Modifier.testTag("action_nc_tools"),
-                ) {
-                    Icon(Icons.Rounded.Build, contentDescription = stringResource(R.string.action_nc_tools))
-                }
-                IconButton(
-                    onClick = onOpenPrograms,
-                    modifier = Modifier.testTag("action_programs"),
-                ) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = stringResource(R.string.action_programs), tint = CadCyan)
-                }
+            }
+
+            IconButton(
+                onClick = onOpenPrograms,
+                modifier = Modifier.testTag("action_programs"),
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = stringResource(R.string.action_programs), tint = accent)
+            }
+            IconButton(
+                onClick = onOpenAppearanceSettings,
+                modifier = Modifier.testTag("action_ui_settings"),
+            ) {
+                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_ui_settings))
             }
         }
     }
@@ -574,9 +616,10 @@ private fun SimulationTransportBar(
     onShowAll: () -> Unit,
     onScrub: (Float) -> Unit,
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
-        color = CadPanel,
-        border = BorderStroke(1.dp, CadBorder),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
@@ -594,7 +637,7 @@ private fun SimulationTransportBar(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (state.isPlaying) CadWarning else CadCyan,
+                        color = if (state.isPlaying) CadWarning else accent,
                         onClick = onTogglePlay,
                         modifier = Modifier
                             .size(44.dp)
@@ -604,7 +647,7 @@ private fun SimulationTransportBar(
                             Icon(
                                 imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = stringResource(if (state.isPlaying) R.string.sim_pause else R.string.sim_play),
-                                tint = CadVoid,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                             )
                         }
                     }
@@ -616,25 +659,20 @@ private fun SimulationTransportBar(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = onCycleSpeed,
+                    modifier = Modifier.testTag("sim_speed_button"),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = CadSurface,
-                        border = BorderStroke(1.dp, CadBorder),
-                        onClick = onCycleSpeed,
-                        modifier = Modifier.testTag("sim_speed_button"),
-                    ) {
-                        val speedLabel = if (state.playbackSpeed == 0.5f) "0.5x" else "${state.playbackSpeed.toInt()}x"
-                        Text(
-                            text = speedLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CadCyan,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
+                    val speedLabel = if (state.playbackSpeed == 0.5f) "0.5x" else "${state.playbackSpeed.toInt()}x"
+                    Text(
+                        text = speedLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                 }
             }
 
@@ -646,9 +684,9 @@ private fun SimulationTransportBar(
                     value = state.overallProgress,
                     onValueChange = onScrub,
                     colors = SliderDefaults.colors(
-                        thumbColor = CadCyan,
-                        activeTrackColor = CadCyan,
-                        inactiveTrackColor = CadSurface,
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -659,7 +697,7 @@ private fun SimulationTransportBar(
                 Text(
                     text = "Satır ${state.activeLineIndex + 1}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = CadCyan,
+                    color = accent,
                 )
             }
 
@@ -720,16 +758,17 @@ private fun DiagnosticsPanel(
     onSelectLine: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     if (diagnostics.isEmpty()) {
         Box(
             modifier = modifier
-                .background(CadVoid)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = CadPanel,
+                color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, CadEmerald.copy(alpha = 0.5f)),
             ) {
                 Column(
@@ -756,15 +795,15 @@ private fun DiagnosticsPanel(
     }
 
     LazyColumn(
-        modifier = modifier.background(CadVoid),
+        modifier = modifier.background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(diagnostics) { item ->
-            val accent = when (item.severity) {
+            val itemAccent = when (item.severity) {
                 DiagnosticSeverity.ERROR -> CadError
                 DiagnosticSeverity.WARNING -> CadWarning
-                DiagnosticSeverity.INFO -> CadCyan
+                DiagnosticSeverity.INFO -> accent
             }
             val icon = when (item.severity) {
                 DiagnosticSeverity.ERROR -> Icons.Rounded.Error
@@ -773,8 +812,8 @@ private fun DiagnosticsPanel(
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = CadPanel,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, itemAccent.copy(alpha = 0.5f)),
                 onClick = { onSelectLine(item.lineIndex) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -788,10 +827,10 @@ private fun DiagnosticsPanel(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(accent.copy(alpha = 0.16f)),
+                            .background(itemAccent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(icon, contentDescription = item.severity.name, tint = accent, modifier = Modifier.size(18.dp))
+                        Icon(icon, contentDescription = item.severity.name, tint = itemAccent, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -800,16 +839,16 @@ private fun DiagnosticsPanel(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium, color = accent)
+                            Text(item.title, style = MaterialTheme.typography.titleMedium, color = itemAccent)
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = CadSurface,
-                                border = BorderStroke(1.dp, CadBorder),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             ) {
                                 Text(
                                     text = item.lineLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CadCyan,
+                                    color = accent,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }

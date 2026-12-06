@@ -1,6 +1,6 @@
 {
-  "name": "CNC SimPro",
-  "description": "3D takım yolu simülatörlü, hata analizli ve hızlı düzenleme araçlı CNC G-Code editörü.",
+  "name": "Ozfe CNC",
+  "description": "3D takım yolu simülatörlü, hata analizli ve hızlı düzenleme araçlı Ozfe CNC G-Code editörü.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

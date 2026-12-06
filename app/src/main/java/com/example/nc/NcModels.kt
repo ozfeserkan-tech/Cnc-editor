@@ -5,10 +5,15 @@ enum class MachineType(val displayName: String) {
     LATHE_2AXIS("2-Eksen Torna"),
 }
 
-enum class ControllerDialect(val displayName: String) {
-    FANUC_ISO("Fanuc / ISO"),
-    SIEMENS_SINUMERIK("Siemens Sinumerik"),
-    HAAS_CNC("Haas CNC"),
+enum class ControllerDialect(val displayName: String, val description: String) {
+    FANUC_ISO("Fanuc (ISO)", "Standart G00-G03, G81/G83 çevrimleri, (yorum)"),
+    FANUC_ROBODRILL("Fanuc Robodrill", "Yüksek hızlı delik/kılavuz G84/G83, AI Nano G05.1"),
+    HAAS_CNC("Haas CNC", "Haas G-kod kuralları, G83 gagalama ve M97 alt program"),
+    MAZAK_ISO("Mazak (Mazatrol ISO)", "Mazak EIA/ISO işleme merkezi ve torna çevrimleri"),
+    OKUMA_OSP("Okuma (OSP)", "Okuma OSP G15 H1 ofseti, LAP torna ve delik çevrimleri"),
+    MAKINO_PRO("Makino (Pro3 / Pro6)", "Yüksek hassasiyetli kalıpçı SGI.5 ve Fanuc uyumlu ISO"),
+    FADAL_CNC88("Fadal (CNC 88)", "Fadal Format 1/2, E1-E48 iş parçası sıfırlama"),
+    SIEMENS_SINUMERIK("Siemens Sinumerik", "CYCLE81/CYCLE83 desteği, ; noktalı virgül yorum"),
 }
 
 data class Vec3(val x: Float, val y: Float, val z: Float)
