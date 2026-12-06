@@ -1,0 +1,47 @@
+<resources>
+    <string name="app_name">CNC SimPro</string>
+
+    <string name="tab_sim_3d">3D Simülasyon</string>
+    <string name="tab_editor">NC Editör</string>
+    <string name="tab_split">Bölünmüş</string>
+    <string name="tab_issues">Sorunlar</string>
+
+    <string name="machine_mill">3-Eksen Freze</string>
+    <string name="machine_lathe">2-Eksen Torna</string>
+    <string name="controller_fanuc">Fanuc / ISO</string>
+    <string name="controller_siemens">Siemens Sinumerik</string>
+    <string name="controller_haas">Haas CNC</string>
+    <string name="lathe_diameter">X: Çap</string>
+    <string name="lathe_radius">X: Yarıçap</string>
+
+    <string name="action_find_replace">Bul / Değiştir</string>
+    <string name="action_nc_tools">CNC Komutları</string>
+    <string name="action_programs">Programlar</string>
+    <string name="action_import_nc">Dosya Aç (.nc)</string>
+    <string name="action_export_nc">Dışa Aktar</string>
+    <string name="action_undo">Geri Al</string>
+    <string name="action_redo">İleri Al</string>
+    <string name="action_new_program">Yeni Program</string>
+
+    <string name="sim_play">Oynat</string>
+    <string name="sim_pause">Duraklat</string>
+    <string name="sim_step_back">Önceki Satır</string>
+    <string name="sim_step_forward">Sonraki Satır</string>
+    <string name="sim_reset">Başa Sar</string>
+    <string name="sim_fit_view">Sığdır</string>
+
+    <string name="view_iso">İzo</string>
+    <string name="view_top">Üst XY</string>
+    <string name="view_front">Ön XZ</string>
+    <string name="view_side">Yan YZ</string>
+
+    <string name="find_label">Aranan Metin</string>
+    <string name="replace_label">Yeni Metin</string>
+    <string name="find_case_sensitive">Büyük/küçük harf</string>
+    <string name="replace_next">Değiştir</string>
+    <string name="replace_all">Tümünü Değiştir</string>
+    <string name="find_next">Sonrakini Bul</string>
+    <string name="close">Kapat</string>
+    <string name="apply">Uygula</string>
+    <string name="save">Kaydet</string>
+</resources>

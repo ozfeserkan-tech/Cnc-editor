@@ -1,0 +1,120 @@
+{
+  "entities": {
+    "UserGameProfile": {
+      "title": "UserGameProfile",
+      "description": "Player profile storing overall progression, total score, stars, and audio preference.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Sum of best scores across all completed levels."
+        },
+        "totalStars": {
+          "type": "integer",
+          "description": "Sum of best stars earned across all levels (0-30)."
+        },
+        "highestUnlockedLevel": {
+          "type": "integer",
+          "description": "Highest unlocked level number (1-10)."
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Whether procedural game audio effects are enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "totalScore",
+        "totalStars",
+        "highestUnlockedLevel",
+        "soundEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LevelProgress": {
+      "title": "LevelProgress",
+      "description": "Best performance record for a specific stage under a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase user UID."
+        },
+        "levelNumber": {
+          "type": "integer",
+          "description": "Stage number from 1 to 10."
+        },
+        "starsEarned": {
+          "type": "integer",
+          "description": "Best star rating achieved on this level (0-3)."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score achieved on this level."
+        },
+        "bestTimeMs": {
+          "type": "integer",
+          "description": "Fastest completion time in milliseconds."
+        },
+        "completedCount": {
+          "type": "integer",
+          "description": "Total number of completions for this level."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "levelNumber",
+        "starsEarned",
+        "bestScore",
+        "bestTimeMs",
+        "completedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserGameProfile"
+      },
+      "description": "Per-user SkyHop 3D progression profile."
+    },
+    "/users/{userId}/level_progress/{levelId}": {
+      "schema": {
+        "$ref": "#/entities/LevelProgress"
+      },
+      "description": "Per-level completion records scoped to the owning user."
+    }
+  }
+}
